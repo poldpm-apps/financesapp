@@ -232,12 +232,10 @@ function MODUL_FINANCES() {
     gestionaTornada: function (p) {
       if (p.error) {
         var cancellat = p.error === 'access_denied';
-        return HtmlService.createHtmlOutput(pagina_(
-          cancellat ? 'El permís no s\'ha donat' : 'El banc ha retornat un error',
-          esc_(p.error_description || p.error) +
-          (cancellat ? '<p>Sovint és perquè falta confirmar-ho a l\'app del banc, o perquè ' +
-                       's\'ha exhaurit el temps. Torna a executar <code>connectaBanc()</code>.</p>' : '')
-        ));
+        return (cancellat ? 'El permís no s\'ha donat' : 'El banc ha retornat un error') +
+          '\n\n' + (p.error_description || p.error) +
+          (cancellat ? '\n\nSovint és perquè falta confirmar-ho a l\'app del banc, o perquè ' +
+                       's\'ha exhaurit el temps. Torna a executar connectaBanc().' : '');
       }
       /* AQUESTA ADREÇA ÉS OBERTA i el codi arriba per la URL: qualsevol pot
          trucar-hi amb un codi seu. Sense comprovar el bitllet, aquell codi
@@ -245,16 +243,14 @@ function MODUL_FINANCES() {
          si fos el d'en Pol. */
       if (!FinancesBanc.bitlletValid(p.state)) {
         Log.avis('banc.tornada', 'Tornada del banc amb un bitllet que no és el nostre');
-        return HtmlService.createHtmlOutput(pagina_(
-          'Aquesta tornada no és la teva',
-          '<p>El banc ha tornat amb una identificació que no correspon a la connexió ' +
-          'que vas començar. No s\'ha desat res. Torna a executar <code>connectaBanc()</code>.</p>'));
+        return 'Aquesta tornada no és la teva\n\n' +
+          'El banc ha tornat amb una identificació que no correspon a la connexió ' +
+          'que vas començar. No s\'ha desat res. Torna a executar connectaBanc().';
       }
 
       var r = FinancesBanc.creaSessio(p.code);
-      return HtmlService.createHtmlOutput(pagina_(
-        'Banc connectat',
-        '<p>' + r.comptes + ' compte(s). Ja pots tancar aquesta pestanya i tornar a l\'app.</p>'));
+      return 'Banc connectat\n\n' + r.comptes +
+        ' compte(s). Ja pots tancar aquesta pestanya i tornar a l\'app.';
     },
 
     resumInici: function () {
@@ -433,18 +429,6 @@ function MODUL_FINANCES() {
 
     vista: 'vista_finances'
   };
-}
-
-
-/** Pàgina mínima per a les tornades del banc. Es veu tres segons a la vida. */
-function pagina_(titol, cos) {
-  return '<div style="font:16px/1.6 system-ui,sans-serif;padding:40px;max-width:34em;margin:0 auto">' +
-         '<h2 style="margin:0 0 .5em">' + titol + '</h2>' + cos + '</div>';
-}
-
-function esc_(t) {
-  return String(t == null ? '' : t)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 

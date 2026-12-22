@@ -460,10 +460,7 @@ var Moduls = (function () {
         return m[i].gestionaTornada(p);
       } catch (err) {
         Log.error('moduls.tornada', 'Mòdul ' + m[i].id + ': ' + err.message);
-        return HtmlService.createHtmlOutput(
-          '<div style="font:16px/1.6 system-ui;padding:40px">' +
-          '<h2>No ha anat bé</h2><pre style="white-space:pre-wrap">' +
-          String(err.message) + '</pre></div>');
+        return 'No ha anat bé\n\n' + err.message;
       }
     }
     return null;

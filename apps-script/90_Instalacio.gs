@@ -41,9 +41,9 @@ function instala() {
   var linies = [];
   linies.push(configura());
   linies.push(instalaTriggers());
-  linies.push(generaClauAcces());
   var text = linies.join('\n\n');
   Logger.log(text);
+  generaClauAcces();   // només surt al registre: no es torna mai
   return text;
 }
 
@@ -609,6 +609,8 @@ function triggerPatrimoni() {
  * pantalla quan te la demani, i no la desis enlloc més.
  * Si algun dia sospites que se t'ha escapat, torna a executar-la: la vella
  * deixa de servir a l'instant.
+ *
+ * NO TORNA RES, a posta: la clau només ha de sortir al registre de l'editor.
  */
 function generaClauAcces() {
   var alfabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -635,7 +637,6 @@ function generaClauAcces() {
     '============================'
   ].join('\n');
   Logger.log(text);
-  return text;
 }
 
 /**

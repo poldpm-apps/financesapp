@@ -175,16 +175,6 @@ console.log('\nLa porta: cap crida sense clau, vingui d\'on vingui');
   ctx.PropertiesService = { getScriptProperties: () => ({ getProperty: () => null }) };
   const sense = ctx.api(CLAU, 'finances', 'llegeix', {});
   cal('servidor sense clau configurada: ho diu', sense.ok === false && /generaClauAcces/.test(sense.error), JSON.stringify(sense));
-
-  /* EL QUE S'INJECTA A LA PÀGINA QUE SE SERVEIX SENSE CLAU.
-     Hi anava `estatSistema()` sencer, amb l'identificador i l'URL del full. */
-  ctx.Moduls.perAlClient = () => [{ id: 'finances', nom: 'Finances' }];
-  const pub = ctx.estatPublic_();
-  cal('la pàgina pública porta els mòduls', pub.moduls.length === 1, JSON.stringify(pub));
-  cal('i no porta l\'adreça del full', !/FULL-123/.test(JSON.stringify(pub)), JSON.stringify(pub));
-
-  cal('el text d\'un error s\'escapa', ctx.escapaHtml_('<script>x</script>').indexOf('<') === -1,
-      ctx.escapaHtml_('<script>x</script>'));
 }
 
 // ------------------------------------------------------------- actualitzaMoltes
@@ -2666,11 +2656,11 @@ console.log('\nFinances: viu a /financesapp/, porta el seu nom i troba les coses
      justament un dels llocs on el banc NO ha de tornar. */
   const banc = fs.readFileSync('apps-script/42_Finances_Banc.gs', 'utf8');
   const enc = fs.readFileSync('apps-script/30_Encaminador.gs', 'utf8');
-  cal("la pàgina de l'app es diu «Finances»", /\.setTitle\('Finances'\)/.test(enc));
+  cal("l'app respon «Finances: el servidor funciona»", /'Finances: el servidor funciona\./.test(enc));
   cal('i és el que reconeix la comprovació del banc',
-      /<title>\\s\*Finances\\s\*<\\\/title>[^\n]*quiContesta = 'jefe'/.test(banc));
+      /Finances: el servidor funciona\/[^\n]*quiContesta = 'aquesta app'/.test(banc));
   cal('i JEFE ja no hi passa per bo',
-      !/<title>\\s\*JEFE\\s\*<\\\/title>[^\n]*quiContesta = 'jefe'/.test(banc));
+      !/<title>\\s\*JEFE\\s\*<\\\/title>[^\n]*quiContesta = 'aquesta app'/.test(banc));
 
   /* LES FUNCIONS QUE EL MATEIX CODI ET DIU QUE EXECUTIS. El mòdul del banc
      diu «executa connectaBanc()» o «bancsDisponibles()», i el permís del banc
@@ -2786,6 +2776,72 @@ console.log("\nInstal·lar: amb el botó de la pàgina, que el menú no ho deixa
   cal("el mes hi posa el botó i crida la instal·lació", /data-installa/.test(vf) && /avis\.prompt\(\)/.test(vf));
   cal("i no surt si ja s'ha obert des de la icona", /display-mode: standalone/.test(vf));
   cal("i els oients no s'acumulen a cada pantalla", /removeEventListener\('pot-installar'/.test(vf));
+}
+
+// ---------------------------------------------------- el que respon l'adreça
+console.log("\nL'adreça del servidor: només text, i la tornada del banc");
+{
+  const ctx = carregaTotElServidor();
+  const props = { CLAU_ACCES: 'clau-vella', EB_APP_ID: 'a', EB_PRIVATE_KEY: 'k',
+    EB_REDIRECT: 'https://exemple/exec' };
+  const registre = [];
+  let peticions = [];
+  let resposta = () => '{}';
+  /* Sense `HtmlService`: si algun camí torna a fer una pàgina, aquí peta. */
+  ctx.HtmlService = undefined;
+  ctx.PropertiesService = { getScriptProperties: () => ({
+    getProperty: (k) => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = v; } }) };
+  ctx.Logger = { log: (t) => registre.push(String(t)) };
+  ctx.Log = { info() {}, avis() {}, error() {} };
+  ctx.CacheService = { getScriptCache: () => ({ get: () => 'jwt', put() {} }) };
+  ctx.ContentService = { createTextOutput: (t) => ({ text: t }) };
+  ctx.Utilities = { getUuid: () => '0f8fad5b-d9cb-469f-a165-70867728950e',
+    formatDate: (d) => d.toISOString().slice(0, 10) };
+  ctx.UrlFetchApp = { fetch: (u) => { peticions.push(u);
+    return { getContentText: () => resposta(u), getResponseCode: () => 200 }; } };
+  ctx.Moduls.actius = undefined;
+  const modul = ctx.MODUL_FINANCES();
+  ctx.Moduls.gestionaTornada = (p) => (modul.reclamaTornada(p || {}) ? modul.gestionaTornada(p) : null);
+  const obre = (parameter) => ctx.doGet({ parameter }).text;
+
+  cal('sense paràmetres, una frase i prou', /^Finances: el servidor funciona/.test(obre({})));
+  cal('i un codi sense cap connexió començada no fa res',
+      /el servidor funciona/.test(obre({ code: 'x', state: 'y' })) && !peticions.length);
+
+  const estat = () => JSON.parse(props.FINANCES_BANC);
+  props.FINANCES_BANC = JSON.stringify({ authId: 'a1', state: 'bitllet', connected: false });
+  cal('un bitllet que no és el nostre no connecta res',
+      /no és la teva/.test(obre({ code: 'x', state: 'altre' })) && !estat().connected && !peticions.length);
+  cal('si no es dona el permís, ho diu',
+      /^El permís no s'ha donat/.test(obre({ error: 'access_denied', state: 'bitllet' })) && !estat().connected);
+
+  resposta = () => JSON.stringify({ session_id: 's1', accounts: [{ uid: 'u1', account_id: { iban: 'ES00' } }] });
+  cal('la tornada bona del banc es desa i ho diu',
+      /^Banc connectat/.test(obre({ code: 'x', state: 'bitllet' })) &&
+      estat().connected === true && estat().accounts[0].uid === 'u1');
+
+  ctx.Moduls.gestionaTornada = () => { throw new Error('secret-de-dins'); };
+  cal("si peta, contesta text i no ensenya l'error", !/secret-de-dins/.test(obre({ code: 'x' })));
+
+  // provaBanc: qui contesta a l'adreça de tornada
+  const qui = (cos) => { resposta = (u) => (u === props.EB_REDIRECT ? cos
+    : JSON.stringify({ name: 'F', environment: 'PRODUCTION', active: true, redirect_urls: [props.EB_REDIRECT] }));
+    return ctx.FinancesBanc.comprova(); };
+  ctx.Moduls.gestionaTornada = () => null;
+  cal('la comprovació del banc reconeix el que respon de debò', qui(obre({})).apuntaAJefe === true);
+  cal('i JEFE no hi passa', qui('<title>JEFE</title>').apuntaAJefe === false);
+
+  // la clau nova només surt al registre
+  const torna = ctx.generaClauAcces();
+  cal('generar la clau no la torna a qui la crida', torna === undefined);
+  cal('la canvia i la deixa al registre', props.CLAU_ACCES !== 'clau-vella' &&
+      props.CLAU_ACCES.length === 48 && registre.some((t) => t.includes(props.CLAU_ACCES)));
+  ctx.configura = () => 'fet'; ctx.instalaTriggers = () => 'fet';
+  cal('ni instalar tampoc la torna', !String(ctx.instala()).includes(props.CLAU_ACCES));
+
+  const pagines = fs.readdirSync('apps-script').filter((f) => f.endsWith('.gs'))
+    .filter((f) => /createHtmlOutput\(|createTemplate/.test(fs.readFileSync('apps-script/' + f, 'utf8')));
+  cal('cap fitxer del servidor fa pàgines', !pagines.length, pagines.join(' '));
 }
 
 console.log(falles ? '\n' + falles + ' falla(des).\n' : '\nTot correcte.\n');
