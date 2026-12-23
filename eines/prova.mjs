@@ -1757,7 +1757,7 @@ console.log('\nQui cobra: el compte del banc mana sobre el text');
   cal('i llavors es diu que el que toca és reconnectar el banc',
       /connectaBanc\(\)/.test(fs.readFileSync('apps-script/90_Instalacio.gs', 'utf8')));
   cal('la sincronització de cada dia també respecta el que el banc accepta',
-      /Math\.min\(90, maxim\)/.test(banc));
+      /Math\.min\(dies, 90, maxim\)/.test(banc));
 }
 
 // --------------------- i que els vells i els nous segueixin sent el mateix rebut
@@ -2819,6 +2819,41 @@ console.log("\nL'adreça del servidor: només text, i la tornada del banc");
   cal('la tornada bona del banc es desa i ho diu',
       /^Banc connectat/.test(obre({ code: 'x', state: 'bitllet' })) &&
       estat().connected === true && estat().accounts[0].uid === 'u1');
+
+  /* DEMANAR UN PERMÍS NOU NO APAGA EL QUE HI HA. Va passar el 22-12-2026. */
+  props.BANC_NOM = 'imagin';
+  resposta = (u) => JSON.stringify(/aspsps/.test(u) ? { aspsps: [{ name: 'imagin' }] }
+    : { url: 'https://banc', authorization_id: 'a2' });
+  ctx.FinancesBanc.connecta();
+  cal('demanar un permís nou deixa la connexió que hi ha', ctx.FinancesBanc.disponible() &&
+      estat().sessionId === 's1' && estat().authId === 'a2');
+  resposta = () => JSON.stringify({ session_id: 's2', accounts: [{ uid: 'u2' }] });
+  obre({ code: 'x', state: estat().state });
+  cal('i quan el banc torna, mana la nova', estat().sessionId === 's2' && estat().accounts[0].uid === 'u2');
+
+  // Quants dies enrere es demanen segons l'últim moviment del banc
+  const faDies = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  let ultim = 1, rebutja = false;
+  ctx.Dades = { llegeix: (f) => (f === 'Moviments' ? [{ origen: 'banc', id_banc: 't', data: faDies(ultim) }] : []) };
+  const demanats = () => {
+    peticions = [];
+    resposta = (u) => { if (rebutja && !u.includes(faDies(10)) && /transactions/.test(u)) throw new Error('WRONG_TRANSACTIONS_PERIOD');
+      return '{}'; };
+    const r = ctx.FinancesBanc.sincronitza();
+    return { des: peticions.filter((u) => /transactions/.test(u)).map((u) => u.split('date_from=')[1]), r };
+  };
+  cal('amb moviments d\'ahir, demana 10 dies', demanats().des.join() === faDies(10));
+  ultim = 40;
+  cal('després d\'un tall de 40 dies, els demana tots', demanats().des.join() === faDies(43));
+  ultim = 200;
+  cal('i mai més de 90', demanats().des.join() === faDies(90));
+  props.FINANCES_BANC = JSON.stringify(Object.assign(estat(), { finestraDies: 30 }));
+  cal('ni més del que el banc ja ha dit que accepta', demanats().des.join() === faDies(30));
+  props.FINANCES_BANC = JSON.stringify(Object.assign(estat(), { finestraDies: undefined }));
+  rebutja = true;
+  { const d = demanats();
+    cal('si el banc no en deixa tants, torna als 10 i no es queda sense res',
+        d.des.join() === faDies(90) + ',' + faDies(10) && !d.r.errors.length, JSON.stringify(d)); }
 
   ctx.Moduls.gestionaTornada = () => { throw new Error('secret-de-dins'); };
   cal("si peta, contesta text i no ensenya l'error", !/secret-de-dins/.test(obre({ code: 'x' })));

@@ -231,7 +231,11 @@ var FinancesBanc = (function () {
     var e = estat();
     e.proveidor = 'enablebanking';
     e.institution = nom;
-    e.connected = false;
+    /* `connected` NO ES TOCA. Demanar un permís nou no apaga el que hi ha: si
+       el banc no arriba a tornar, es queda la connexió d'abans. Va passar el
+       22-12-2026: imagin no va ensenyar l'autorització i una connexió que
+       funcionava va quedar marcada com a desconnectada. Qui la canvia és
+       `creaSessio`, quan la nova ja existeix. */
     e.authId = r.authorization_id;
     e.state = bitllet;
     e.since = Utils.ara();
@@ -428,31 +432,48 @@ var FinancesBanc = (function () {
     if (!disponible()) return { nous: 0, motiu: 'El banc encara no està connectat.' };
 
     var vistos = {};
-    var primera = true;
+    var primera = true, ultim = '';
     Dades.llegeix('Moviments').forEach(function (f) {
       if (f.id_banc) vistos[String(f.id_banc)] = true;
-      if (f.origen === 'banc') primera = false;
+      if (f.origen === 'banc') {
+        primera = false;
+        if (String(f.data) > ultim) ultim = String(f.data);
+      }
     });
 
-    /* La primera vegada, 90 dies enrere; després només els últims 10. Si el
-       banc ja ens ha dit que no arriba a 90 —ho aprèn `omplequiCobra`—, es
-       demana el que accepta: demanar-ne més fa que rebutgi la petició sencera
-       i no entri res, que és pitjor que entrar-ne menys. */
+    /* La primera vegada, 90 dies enrere; després, els últims 10, o des de tres
+       dies abans de l'últim moviment del banc si fa més temps que no n'entra
+       cap: així un tall llarg no deixa cap forat. Si el banc ja ens ha dit que
+       no arriba a 90 —ho aprèn `omplequiCobra`—, es demana el que accepta:
+       demanar-ne més fa que rebutgi la petició sencera i no entri res, que és
+       pitjor que entrar-ne menys. Per això, si rebutja un tall llarg, es
+       tornen a demanar els 10 dies de sempre. */
     var maxim = Number(e.finestraDies) || 90;
-    var desde = Utils.aText(new Date(Date.now() - (primera ? Math.min(90, maxim) : 10) * 864e5));
+    var dies = primera ? 90 : 10;
+    var fa = primera ? null : Utils.diesEntre(ultim.slice(0, 10), Utils.avui());
+    if (fa !== null && fa + 3 > dies) dies = fa + 3;
+    var desDeFa = function (n) { return Utils.aText(new Date(Date.now() - n * 864e5)); };
+    var desde = desDeFa(Math.min(dies, 90, maxim));
+    var curt = primera ? desde : desDeFa(Math.min(10, maxim));
 
     var nous = 0, errors = [];
     var perDesar = [];
 
     e.accounts.forEach(function (compte) {
-      var continuacio = null, voltes = 0;
+      var continuacio = null, voltes = 0, repeteix = false;
       do {
+        repeteix = false;
         var q = '?date_from=' + desde +
                 (continuacio ? '&continuation_key=' + encodeURIComponent(continuacio) : '');
         var dades;
         try {
           dades = eb_('/accounts/' + compte.uid + '/transactions' + q, { method: 'get' });
         } catch (err) {
+          if (desde !== curt && !continuacio && /period/i.test(err.message)) {
+            desde = curt;
+            repeteix = true;
+            continue;
+          }
           errors.push('Compte ' + Utils.talla(compte.uid, 8) + ': ' + err.message);
           return;
         }
@@ -488,7 +509,7 @@ var FinancesBanc = (function () {
         });
 
         continuacio = dades.continuation_key;
-      } while (continuacio && ++voltes < 20);
+      } while (repeteix || (continuacio && ++voltes < 20));
     });
 
     /* Un a un i per `Finances.afegeix`, no en bloc: és aquesta funció la que
